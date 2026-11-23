@@ -1,0 +1,12 @@
+[project]
+name = "sct-codec"
+version = "0.1.0"
+description = "Audio codec comparing the MDCT with a sparse DCT-IV (SCT) analysis"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "matplotlib>=3.9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
