@@ -19,7 +19,6 @@ def read_wav(path: str | Path) -> tuple[np.ndarray, int]:
     if width == 2:
         pcm = np.frombuffer(raw, dtype="<i2")
     else:
-        # little-endian 24-bit: the top byte carries the sign; dividing by 256 keeps the 16-bit scale
         octets = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
         pcm = (octets[:, 0] | octets[:, 1] << 8 | octets[:, 2].astype(np.int8).astype(np.int32) << 16) / 256
     return to_mono(pcm, channels), sample_rate

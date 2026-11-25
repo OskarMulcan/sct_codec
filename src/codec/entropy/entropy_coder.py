@@ -8,7 +8,6 @@ from src.codec.quantization.quantized_frame import QuantizedFrame
 
 
 class IEntropyCoder(ABC):
-    """Frame layout shared by every coder: a 1-bit flag, then the coder's own values for non-silent frames."""
 
     def __init__(self, n: int):
         self.n = n

@@ -48,10 +48,6 @@ class BitWriter:
             raise ValueError("Exp-Golomb codes non-negative integers only")
         self.write_varwidth(values + (1 << k), exp_golomb_widths(values, k))
 
-    def extend(self, other: "BitWriter") -> None:
-        self._chunks.extend(other._chunks)
-        self.bit_count += other.bit_count
-
     def to_bytes(self) -> bytes:
         if not self._chunks:
             return b""

@@ -2,6 +2,7 @@
 
 import math
 
+from experiments import config
 from experiments.figures import style
 from experiments.figures.style import LABELS
 
@@ -49,58 +50,86 @@ def b2_noise():
 
 
 def b3_ablation():
+    """(a) recall against cost for d = 1, 2, 3 (A = 140 dB, estimation on the location rounds), points from left to right L = 3, 5, 7, 9, 13;
+    (b) frame SNR against cost for d = 2: three attenuations, and 9 fresh estimation rounds at 140 dB."""
     rows, path = style.load("B3")
-    rows = [row for row in rows if row["estimation_rounds"] == 0]
-    recall = style.summary(rows, ["d", "attenuation", "rounds"], "recall")
-    flops = style.summary(rows, ["d", "attenuation", "rounds"], "flops")
-    fig, axes = style.figure(height_ratio=0.6)
+    # cost C of chapter 5.4 without window and fold: operations plus sample reads
+    rows = [{**row, "cost": (row["flops"] + row["reads"]) / 1000} for row in rows]
+    keys = ["d", "attenuation", "estimation_rounds", "rounds"]
+    stats = {column: style.summary(rows, keys, column) for column in ["recall", "frame_snr", "cost"]}
+
+    def series(d: int, attenuation: float, fresh: int, column: str) -> tuple[list, list, list]:
+        chosen = sorted(key for key in stats[column] if key[:3] == (d, attenuation, fresh))
+        return [k[3] for k in chosen], [stats["cost"][k][0] for k in chosen], [stats[column][k][0] for k in chosen]
+
+    fig, axes = style.figure(ncols=2)
     ax = axes[0, 0]
-    lines = {140.0: "-", 80.0: "--", 60.0: ":"}
-    for d, colour in zip([1, 2, 3], style.SERIES_COLOURS):
-        for attenuation, line in lines.items():
-            keys = sorted(key for key in recall if key[:2] == (d, attenuation))
-            ax.plot([flops[key][0] for key in keys], [recall[key][0] for key in keys], color=colour, linestyle=line, marker="o",
-                    label=f"$d$ = {d}, {attenuation:.0f} dB")
-    style.log_axis(ax, [25_000, 50_000, 100_000, 150_000], scale=1000)
-    ax.set_xlabel(LABELS["flops"])
+    for index, d in enumerate([1, 2, 3]):
+        _, cost, recall = series(d, config.ATTENUATION, 0, "recall")
+        ax.plot(cost, recall, color=style.SERIES_COLOURS[index], marker=style.SERIES_MARKERS[index],
+                linestyle=style.SERIES_LINES[index], label=f"$d$ = {d}")
+    ax.set_xlabel(LABELS["cost"])
     ax.set_ylabel(LABELS["recall"])
     style.fine_y_grid(ax)
-    style.legend_position(fig, ax, ncols=3)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=3, handlelength=1.5, columnspacing=1.0)
+
+    ax = axes[0, 1]
+    for index, attenuation in enumerate([60.0, 80.0, 140.0]):
+        _, cost, snr = series(config.D, attenuation, 0, "frame_snr")
+        ax.plot(cost, snr, color=style.SERIES_COLOURS[index], marker=style.SERIES_MARKERS[index],
+                linestyle=style.SERIES_LINES[index], label=f"$A$ = {attenuation:.0f} dB")
+    _, cost, snr = series(config.D, config.ATTENUATION, 9, "frame_snr")
+    ax.plot(cost, snr, color=style.NEUTRAL, marker="^", linestyle="-.", label=f"$A$ = {config.ATTENUATION:.0f} dB, 9 nowych rund")
+    ax.set_xlabel(LABELS["cost"])
+    ax.set_ylabel(LABELS["frame_snr"])
+    style.fine_y_grid(ax)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=1, handlelength=1.5)
     return fig, [path]
 
 
 def b4_cost():
+    """(a) rho against N for B = 128 and B = N/8; (b) recall of the same points, against the H1 threshold."""
     rows, path = style.load("B4")
-    stats = style.summary(rows, ["series", "n"], "cost_ratio")
-    fig, axes = style.figure()
+    fig, axes = style.figure(ncols=2)
+    series = [("fixed_B", style.BLUE, "$B$ = 128"), ("scaled_B", style.ORANGE, "$B$ = $N$/8")]
+    for ax, column in zip(axes[0], ["cost_ratio", "recall"]):
+        stats = style.summary(rows, ["series", "n"], column)
+        for name, colour, label in series:
+            ns = sorted(n for s, n in stats if s == name)
+            style.line_with_band(ax, ns, [stats[name, n] for n in ns], label, color=colour, marker="o")
+        style.log_axis(ax, [512, 1024, 2048, 4096, 8192, 16384])
+        ax.set_xlabel(LABELS["n"])
     ax = axes[0, 0]
-    for series, colour, label in [("fixed_B", style.BLUE, "$B$ = 128"), ("scaled_B", style.ORANGE, "$B$ = $N$/8")]:
-        ns = sorted(n for s, n in stats if s == series)
-        style.line_with_band(ax, ns, [stats[series, n] for n in ns], label, color=colour, marker="o")
     ax.axhline(1.0, color=style.INK_MUTED, linewidth=0.8)
-    style.log_axis(ax, [512, 1024, 2048, 4096, 8192, 16384])
     style.log_axis(ax, [0.25, 0.5, 1, 2, 4, 8], axis="y")
     style.fine_y_grid(ax, [0.375, 0.75, 1.5, 3, 6])
-    ax.set_xlabel(LABELS["n"])
     ax.set_ylabel(LABELS["cost_ratio"])
-    style.legend_position(fig, ax)
+    ax = axes[0, 1]
+    ax.axhline(H1_THRESHOLD, color=style.INK_MUTED, linestyle=":", label=LABELS["h1_threshold"])
+    style.fine_y_grid(ax)
+    ax.set_ylabel(LABELS["recall"])
+    style.legend_position(fig, ax, ncols=3)
     return fig, [path]
 
 
 def b5_off_grid():
     rows, path = style.load("B5")
     fig, axes = style.figure(ncols=2)
-    n99 = style.summary(rows, ["delta"], "n99")
-    deltas = sorted(key[0] for key in n99)
-    style.line_with_band(axes[0, 0], deltas, [n99[(d,)] for d in deltas], "", color=style.BLUE, marker="o")
+    n99 = style.summary(rows, ["offset"], "n99")
+    offsets = sorted(key[0] for key in n99)
+    style.line_with_band(axes[0, 0], offsets, [n99[(d,)] for d in offsets], "", color=style.BLUE, marker="o")
     axes[0, 0].set_ylabel(LABELS["n99"])
     for column, colour, name in [("sct_snr_db", style.AQUA, "sct"), ("mdct_top_m_snr_db", style.ORANGE, "mdct_top_m")]:
-        stats = style.summary(rows, ["delta"], column)
-        style.line_with_band(axes[0, 1], deltas, [stats[(d,)] for d in deltas], LABELS[name], color=colour, marker="o")
+        stats = style.summary(rows, ["offset"], column)
+        style.line_with_band(axes[0, 1], offsets, [stats[(d,)] for d in offsets], LABELS[name], color=colour, marker="o")
     axes[0, 1].set_ylabel(LABELS["frame_snr"])
     style.legend_position(fig, axes[0, 1])
     for ax in axes[0]:
-        ax.set_xlabel(LABELS["delta"])
+        ax.set_xlabel(LABELS["offset"])
+        # helper lines every 0.1 bin, so the points at +-0.5 sit on a line
+        ax.set_xticks([round(-0.5 + 0.1 * i, 1) for i in range(11)], minor=True)
+        ax.grid(True, which="minor", axis="x", color=style.GRID, linewidth=0.6)
+        ax.tick_params(axis="x", which="minor", length=0)
     return fig, [path]
 
 

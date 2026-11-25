@@ -7,11 +7,6 @@ from src.codec.entropy.entropy_coder import IEntropyCoder
 
 
 class ExpGolombCoder(IEntropyCoder):
-    """Run-length coding of a frame: nonzero count K, then zero runs and magnitudes in Exp-Golomb codes, then signs.
-
-    Fields: K (bit length of N bits), order of the runs and order of the magnitudes (ORDER_BITS each),
-    K runs of zeros before each nonzero, K magnitudes minus one, K sign bits. Each order is the cheapest for its frame.
-    """
 
     ORDER_BITS = 4
     MAX_ORDER = (1 << ORDER_BITS) - 1
@@ -60,7 +55,6 @@ class ExpGolombCoder(IEntropyCoder):
 
 
 def _runs(nonzero: np.ndarray) -> np.ndarray:
-    """Zeros before each nonzero position."""
     return np.diff(nonzero, prepend=-1) - 1
 
 

@@ -38,12 +38,14 @@ def _bars_per_signal(ax, rows: list[dict], signals: list[str], value) -> None:
 def c1_mdct_energy():
     rows, path = style.load("C1")
     fig, axes = style.figure(ncols=2)
-    _per_clip(axes[0, 0], rows, lambda row: row["captured_energy"])
+    # left: the SNR ceiling of keeping m coefficients, which D1 meets in saturation; right: the share of tonal frames
+    _per_clip(axes[0, 0], rows, lambda row: row["snr_db"])
     _per_clip(axes[0, 1], rows, lambda row: row["frames_95"])
-    axes[0, 0].set_ylabel(LABELS["captured"])
+    axes[0, 0].set_ylabel(LABELS["topm_snr"])
     axes[0, 1].set_ylabel(LABELS["tonal"])
+    axes[0, 1].set_ylim(0, 1.02)
     for ax in axes[0]:
-        ax.set_ylim(0, 1.02)
+        ax.set_xlabel("$m$")
     style.legend_position(fig, axes[0, 1])
     return fig, [path]
 

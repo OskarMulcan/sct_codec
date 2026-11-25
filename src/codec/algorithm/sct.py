@@ -68,9 +68,7 @@ class SCT(IAlgorithm):
         return [frame.spectrum for frame in self.transform_frames(signal)]
 
     def transform_frames(self, signal: np.ndarray) -> list[SctFrame]:
-        """Like transform, but keeps each frame's diagnostics (candidate count) next to its spectrum."""
         folded = algorithm_helpers.folded_frames(signal, self.n)
-        # one generator per call, drawn frame after frame, so a seed always gives the same spectra
         rng = np.random.default_rng(self.seed)
         return [self.transform_frame(frame, rng) for frame in folded]
 

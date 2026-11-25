@@ -102,10 +102,11 @@ def _b4_points() -> list[dict]:
 
 
 def _b5_points() -> list[dict]:
-    deltas = [round(-0.5 + 0.05 * i, 2) for i in range(21)]
+    # offset xi in bins: 0 = on the basis frequency of bin k0, +-0.5 = halfway to a neighbour
+    offsets = [round(-0.5 + 0.05 * i, 2) for i in range(21)]
     return [
-        {"n": N, "m": M, "buckets": BUCKETS, "attenuation": ATTENUATION, "delta": delta, "seconds": 1.0, "k0": 100}
-        for delta in deltas
+        {"n": N, "m": M, "buckets": BUCKETS, "attenuation": ATTENUATION, "offset": offset, "frames": FRAMES_PER_SEED, "k0": 100}
+        for offset in offsets
     ]
 
 

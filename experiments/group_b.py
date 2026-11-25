@@ -120,7 +120,8 @@ def b5_off_grid(point: dict) -> dict:
     """
     signal_rng, sct_rng = streams("B5", point["seed"])
     n, m = point["n"], point["m"]
-    x = signals.off_grid_tone(n, point["delta"], point["seconds"], signal_rng, config.SAMPLE_RATE, point["k0"])
+    # frames + 1 blocks give exactly `frames` interior frames (signals.interior_frames)
+    x = signals.off_grid_tone(n, point["offset"], (point["frames"] + 1) * n, signal_rng, config.SAMPLE_RATE, point["k0"])
     exact = MDCT(n).transform(x)
     sct = _sct(point, seed=int(sct_rng.integers(2 ** 32)))
     found = sct.transform_frames(x)
@@ -138,7 +139,7 @@ def b5_off_grid(point: dict) -> dict:
         top_m_snrs.append(min(measures.frame_snr(dense, top, dense[top]), config.SNR_CEILING_DB))
         candidates.append(found[i].candidate_count)
     return {
-        "frequency_hz": signals.tone_frequency(n, point["delta"], point["k0"], config.SAMPLE_RATE),
+        "frequency_hz": signals.tone_frequency(n, point["offset"], point["k0"], config.SAMPLE_RATE),
         "frames_measured": len(n99),
         "n99": float(np.mean(n99)),
         "recall_99": float(np.mean(recalls)),

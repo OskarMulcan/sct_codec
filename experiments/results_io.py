@@ -3,10 +3,12 @@
 import csv
 import json
 import math
+import os
 from datetime import datetime
 from pathlib import Path
 
-RESULTS = Path("results")
+# SCT_RESULTS points a run at another folder (e.g. results_alt) without touching results/
+RESULTS = Path(os.environ.get("SCT_RESULTS", "results"))
 # one timestamp per run of the harness, shared by every file the run writes; no colons, so it is a safe file name
 STAMP = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 

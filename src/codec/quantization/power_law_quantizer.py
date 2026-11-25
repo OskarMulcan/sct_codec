@@ -6,7 +6,6 @@ from src.codec.quantization.quantized_frame import QuantizedFrame
 
 
 class PowerLawQuantizer(IQuantizer):
-    """MP3-style power-law quantiser with one step 2^(g/4) for every coefficient of the file."""
 
     ROUNDING_OFFSET = 0.0946
 

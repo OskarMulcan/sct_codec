@@ -31,7 +31,6 @@ class BackEnd(NamedTuple):
 
 
 def build_back_end(n: int) -> BackEnd:
-    """The quantiser and entropy coder every configuration shares; only the analysis differs."""
     return BackEnd(PowerLawQuantizer(), ExpGolombCoder(n))
 
 

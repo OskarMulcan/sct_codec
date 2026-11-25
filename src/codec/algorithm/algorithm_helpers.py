@@ -22,7 +22,6 @@ def window(n: int) -> np.ndarray:
 def _dct_iv_twiddles(n: int) -> tuple[np.ndarray, np.ndarray]:
     _validate_n(n)
     t = np.arange(n // 2)
-    # the orthonormal scale sqrt(2/N) is folded into the pre-twiddle, so it costs no extra multiplies
     pre = np.sqrt(2.0 / n) * np.exp(-1j * np.pi * (t + 0.25) / n)
     post = np.exp(-1j * np.pi * t / n)
     pre.setflags(write=False)
@@ -57,7 +56,6 @@ def to_frames(signal: np.ndarray, n: int) -> np.ndarray:
 
 
 def folded_frames(signal: np.ndarray, n: int) -> np.ndarray:
-    """Windowed frames of 2N samples folded to N: the input of the DCT-IV in both the MDCT and SCT."""
     folded = fold(to_frames(signal, n) * window(n))
     opcount.record("window_fold", times=len(folded), mul=2 * n, add=n)
     return folded
@@ -89,7 +87,6 @@ def imdct(spectra: list[Spectrum], n: int, length: int) -> np.ndarray:
         if spectrum.n != n:
             raise ValueError(f"spectrum {i} has {spectrum.n} coefficients, expected {n}")
     out = np.zeros((len(spectra) + 1) * n)
-    # blocks of frames bound the memory of the dense coefficient array on long files
     for first in range(0, len(spectra), IMDCT_BLOCK_FRAMES):
         block = spectra[first:first + IMDCT_BLOCK_FRAMES]
         coefficients = np.zeros((len(block), n))
@@ -103,6 +100,5 @@ def imdct(spectra: list[Spectrum], n: int, length: int) -> np.ndarray:
 
 
 def _validate_n(n: int) -> None:
-    # the fast DCT-IV runs a radix-2 FFT of size N/2
     if n < 2 or n & (n - 1):
         raise ValueError(f"N must be a power of two of at least 2, got {n}")

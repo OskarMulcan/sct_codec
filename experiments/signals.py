@@ -25,15 +25,15 @@ def sparse_frame(n: int, m: int, rng: np.random.Generator, snr_db: float | None 
     return c, support, folded
 
 
-def tone_frequency(n: int, delta: float, k0: int, sample_rate: int) -> float:
-    """MDCT bin k is centred on (k + 1/2) fs / 2N; delta = 0 sits on bin k0, delta = +-0.5 halfway to a neighbour."""
-    return (k0 + 0.5 + delta) * sample_rate / (2 * n)
+def tone_frequency(n: int, offset: float, k0: int, sample_rate: int) -> float:
+    """MDCT bin k is centred on (k + 1/2) fs / 2N; offset = 0 sits on bin k0, offset = +-0.5 halfway to a neighbour."""
+    return (k0 + 0.5 + offset) * sample_rate / (2 * n)
 
 
-def off_grid_tone(n: int, delta: float, seconds: float, rng: np.random.Generator, sample_rate: int, k0: int) -> np.ndarray:
-    t = np.arange(int(seconds * sample_rate)) / sample_rate
+def off_grid_tone(n: int, offset: float, samples: int, rng: np.random.Generator, sample_rate: int, k0: int) -> np.ndarray:
+    t = np.arange(samples) / sample_rate
     phase = rng.uniform(0, 2 * np.pi)
-    return 0.5 * np.sin(2 * np.pi * tone_frequency(n, delta, k0, sample_rate) * t + phase)
+    return 0.5 * np.sin(2 * np.pi * tone_frequency(n, offset, k0, sample_rate) * t + phase)
 
 
 def interior_frames(length: int, n: int) -> range:
