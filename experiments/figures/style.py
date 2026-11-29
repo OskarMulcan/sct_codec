@@ -164,10 +164,15 @@ def fine_y_grid(ax, ticks: list[float] | None = None) -> None:
     ax.grid(True, which="minor", axis="y", color=GRID_MINOR, linewidth=0.5)
 
 
-def summary(rows: list[dict], keys: list[str], value: str) -> dict[tuple, tuple[float, float, float]]:
+def summary(rows: list[dict], keys: list[str], value: str, band: str = "min-max") -> dict[tuple, tuple[float, float, float]]:
+    """Mean and band per group: the full range over seeds, or with band="p10-p90" the 10th-90th percentile."""
     groups: dict[tuple, list[float]] = {}
     for row in rows:
         groups.setdefault(tuple(row[key] for key in keys), []).append(row[value])
+    if band == "min-max":
+        return {key: (float(np.mean(v)), float(np.min(v)), float(np.max(v))) for key, v in groups.items()}
+    if band != "p10-p90":
+        raise ValueError(f"unknown band '{band}', expected 'p10-p90' or 'min-max'")
     return {key: (float(np.mean(v)), float(np.percentile(v, 10)), float(np.percentile(v, 90))) for key, v in groups.items()}
 
 
