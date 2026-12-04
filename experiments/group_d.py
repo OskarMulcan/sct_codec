@@ -21,17 +21,17 @@ from src.codec.wav_io import read_wav, write_wav
 from experiments import config, results_io, signals
 
 
-def make_codec(name: str) -> Codec:
-    params = dict(config.CODEC_CONFIGS[name])
+def make_codec(name: str, **overrides) -> Codec:
+    params = {**config.CODEC_CONFIGS[name], **overrides}
     algorithm = params.pop("algorithm")
     return Codec(CodecConfig(algorithm=algorithm, n=config.N, algorithm_params=params))
 
 
-def encode_decode(name: str, x: np.ndarray, sample_rate: int, target_kbps: float) -> tuple[bytes, np.ndarray]:
+def encode_decode(name: str, x: np.ndarray, sample_rate: int, target_kbps: float, **overrides) -> tuple[bytes, np.ndarray]:
     with warnings.catch_warnings():
         # sparse configurations cannot reach high targets; the row's "saturated" column records it
         warnings.simplefilter("ignore", UserWarning)
-        data = make_codec(name).encode(x, sample_rate, target_bitrate=target_kbps * 1000)
+        data = make_codec(name, **overrides).encode(x, sample_rate, target_bitrate=target_kbps * 1000)
     decoded, _ = Codec.decode(data)
     return data, decoded
 
@@ -53,8 +53,28 @@ def d1_rate_distortion(point: dict) -> dict:
     return quality(x, decoded, len(data), sample_rate, point["target_kbps"])
 
 
+def d1a_seeds(point: dict) -> dict:
+    """SNR difference between MDCT-top-8 and SCT-8 at one target bitrate, for one SCT seed (hypothesis H3).
+
+    D1 runs SCT with config.SCT_SEED only; D1a repeats the m = 8 comparison for config.D1A_SEEDS, so seed 0
+    reproduces D1. MDCT-top-8 is deterministic and is encoded again in every row to keep rows self-contained.
+    """
+    x, sample_rate = signals.clip(point["clip"])
+    sparse = {"seed": point["seed"]}
+    columns = {}
+    for prefix, name, overrides in (("sct", config.D1A_CONFIG, sparse), ("top", config.D1A_REFERENCE, {})):
+        data, decoded = encode_decode(name, x, sample_rate, point["target_kbps"], **overrides)
+        measured = quality(x, decoded, len(data), sample_rate, point["target_kbps"])
+        columns.update({f"{prefix}_{key}": value for key, value in measured.items()})
+    return {**columns, "snr_diff_db": columns["top_snr_db"] - columns["sct_snr_db"]}
+
+
 def d2_reference_codec(point: dict) -> dict:
-    """The same clip through MP3 (LAME) or AAC (ffmpeg's encoder) at a fixed bitrate, measured the same way as D1."""
+    """The same clip through MP3 (LAME) or AAC (ffmpeg's encoder) at a fixed bitrate, measured the same way as D1.
+
+    LAME scales its input down by about 0.95 by default, which alone caps the SNR at about 26 dB, so the decoded
+    signal is first multiplied by the gain that minimises the error energy; the gain is kept in the row.
+    """
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg not found on PATH")
     x, sample_rate = signals.clip(point["clip"])
@@ -71,11 +91,17 @@ def d2_reference_codec(point: dict) -> dict:
     aligned = np.zeros_like(x)
     part = decoded[lag:lag + len(x)]
     aligned[:len(part)] = part
-    return {"delay_samples": lag, **quality(x, aligned, size, sample_rate, point["target_kbps"])}
+    gain = _matched_gain(x, aligned)
+    return {"delay_samples": lag, "gain": gain, **quality(x, gain * aligned, size, sample_rate, point["target_kbps"])}
 
 
 def _ffmpeg(*args) -> None:
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *map(str, args)], check=True)
+
+
+def _matched_gain(reference: np.ndarray, decoded: np.ndarray) -> float:
+    """Least-squares gain <x, y> / <y, y>, the factor that minimises ||x - g y||^2."""
+    return float(np.dot(reference, decoded) / np.dot(decoded, decoded))
 
 
 def _delay(reference: np.ndarray, decoded: np.ndarray, sample_rate: int, max_lag: int = 4096) -> int:
@@ -159,4 +185,4 @@ def d3_profile(point: dict) -> dict:
     }
 
 
-EXPERIMENTS = {"D1": d1_rate_distortion, "D2": d2_reference_codec, "D3": d3_profile, "D4": d4_listening}
+EXPERIMENTS = {"D1": d1_rate_distortion, "D1a": d1a_seeds, "D2": d2_reference_codec, "D3": d3_profile, "D4": d4_listening}

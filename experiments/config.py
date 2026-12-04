@@ -61,6 +61,11 @@ LISTENING_KBPS = 32
 PROFILE_CONFIGS = ["MDCT", "SCT-8", "SCT-16"]
 PROFILE_KBPS = 32
 PROFILE_REPEATS = 5
+# D1a: SCT-8 against MDCT-top-8 with several SCT seeds, at the targets where m = 8 is not yet saturated
+D1A_CONFIG = "SCT-8"
+D1A_REFERENCE = "MDCT-top-8"
+D1A_SEEDS = range(5)
+D1A_KBPS = [2, 4, 6, 8, 12, 16]
 
 
 def _with_seeds(points: list[dict], seeds: range = SEEDS) -> list[dict]:
@@ -117,6 +122,10 @@ def real_clip_grids(clips: list[str]) -> dict[str, list[dict]]:
         "D1": [
             {"clip": clip, "config": name, "target_kbps": target}
             for clip, name, target in product(clips, CODEC_CONFIGS, TARGETS_KBPS)
+        ],
+        "D1a": [
+            {"clip": clip, "seed": seed, "target_kbps": target}
+            for clip, seed, target in product(clips, D1A_SEEDS, D1A_KBPS)
         ],
         "D2": [
             {"clip": clip, "codec": codec, "target_kbps": target}

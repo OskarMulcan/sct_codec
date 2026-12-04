@@ -53,7 +53,7 @@ def test_select():
     assert select("all", names) == names
     assert select("B", names) == ["B1", "B2", "B3", "B4", "B5"]
     assert select("C", names) == ["C1", "C2", "C3"]
-    assert select("D", names) == ["D1", "D2", "D3", "D4"]
+    assert select("D", names) == ["D1", "D1a", "D2", "D3", "D4"]
     assert select("B4", names) == ["B4"]
     with pytest.raises(ValueError):
         select("E", names)
@@ -71,7 +71,7 @@ def test_every_synthetic_experiment_runs_its_first_point(experiment, monkeypatch
     assert len(rows) == 1 and rows[0].items() >= point.items()
 
 
-@pytest.mark.parametrize("experiment", ["C1", "C2", "D1", "D3", "D4"])
+@pytest.mark.parametrize("experiment", ["C1", "C2", "D1", "D1a", "D3", "D4"])
 def test_every_clip_experiment_runs_its_first_point(experiment, fake_clip):
     point = first_point(experiment)
     rows = run_experiment(experiment, [point])
@@ -113,6 +113,20 @@ def test_d1_marks_a_sparse_configuration_that_cannot_reach_the_target(fake_clip)
     assert row["saturated"] and row["bitrate_kbps"] < 0.99 * 128
 
 
+def test_d1a_with_seed_0_reproduces_d1(fake_clip):
+    row = group_d.d1a_seeds({"clip": "fake.wav", "seed": config.SCT_SEED, "target_kbps": 8})
+    sct = group_d.d1_rate_distortion({"clip": "fake.wav", "config": "SCT-8", "target_kbps": 8})
+    top = group_d.d1_rate_distortion({"clip": "fake.wav", "config": "MDCT-top-8", "target_kbps": 8})
+    assert row["sct_snr_db"] == sct["snr_db"] and row["top_snr_db"] == top["snr_db"]
+    assert row["snr_diff_db"] == pytest.approx(top["snr_db"] - sct["snr_db"])
+
+
+def test_d1a_seeds_change_the_sct_result(fake_clip):
+    rows = [group_d.d1a_seeds({"clip": "fake.wav", "seed": seed, "target_kbps": 8}) for seed in (0, 1)]
+    assert rows[0]["top_snr_db"] == rows[1]["top_snr_db"]
+    assert rows[0]["sct_snr_db"] != rows[1]["sct_snr_db"]
+
+
 @pytest.mark.parametrize("lag", [0, 1, 1024, 2111])
 def test_delay_is_found_by_cross_correlation(lag):
     x = np.random.default_rng(4).standard_normal(SAMPLE_RATE)
@@ -126,6 +140,12 @@ def test_reference_codecs_are_aligned_and_reach_a_sane_snr(codec, fake_clip):
     row = group_d.d2_reference_codec({"clip": "fake.wav", "codec": codec, "target_kbps": 128})
     assert 0 <= row["delay_samples"] < 4096
     assert row["snr_db"] > 20
+    assert 0.9 < row["gain"] < 1.1
+
+
+def test_matched_gain_undoes_a_constant_scale():
+    x = np.random.default_rng(5).standard_normal(SAMPLE_RATE)
+    assert group_d._matched_gain(x, 0.95 * x) == pytest.approx(1 / 0.95)
 
 
 def test_sparse_frame_is_the_dct_iv_of_its_coefficients():

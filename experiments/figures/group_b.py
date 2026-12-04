@@ -117,8 +117,10 @@ def b5_off_grid():
     fig, axes = style.figure(ncols=2)
     n99 = style.summary(rows, ["offset"], "n99")
     offsets = sorted(key[0] for key in n99)
-    style.line_with_band(axes[0, 0], offsets, [n99[(d,)] for d in offsets], "", color=style.BLUE, marker="o")
+    # a property of the tone itself, computed from the exact MDCT, so it gets its own legend instead of a method's
+    style.line_with_band(axes[0, 0], offsets, [n99[(d,)] for d in offsets], "cecha sygnału (dokładna MDCT)", color=style.BLUE, marker="o")
     axes[0, 0].set_ylabel(LABELS["n99"])
+    axes[0, 0].legend(loc="lower center")
     for column, colour, name in [("sct_snr_db", style.AQUA, "sct"), ("mdct_top_m_snr_db", style.ORANGE, "mdct_top_m")]:
         stats = style.summary(rows, ["offset"], column)
         style.line_with_band(axes[0, 1], offsets, [stats[(d,)] for d in offsets], LABELS[name], color=colour, marker="o")

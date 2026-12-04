@@ -27,7 +27,7 @@ from experiments.figures.style import clip_label, summary
 from src import opcount
 from src.codec.algorithm.sct import minimal_window_length
 
-EXPERIMENTS = ["A", "B1", "B2", "B3", "B4", "B5", "C1", "C2", "C3", "D1", "D2", "D3"]
+EXPERIMENTS = ["A", "B1", "B2", "B3", "B4", "B5", "C1", "C2", "C3", "D1", "D1a", "D2", "D3"]
 # wall-clock columns differ between runs by design
 TIMING_COLUMNS = {"sct_ms", "dct_ms", "analysis_s", "gain_s", "writing_s", "encode_s", "analysis_share"}
 SHARE_COLUMNS = [
@@ -209,6 +209,27 @@ def check_d1(report: Report, rows: list[dict]) -> None:
                 report.check("D1", f"{clip_label(clip)}, {name}: SNR and bitrate do not fall with target", False, ", ".join(drops), warn=True)
 
 
+def check_d1a(report: Report, rows: list[dict]) -> None:
+    for prefix in ("sct", "top"):
+        wrong = [row for row in rows if row[f"{prefix}_saturated"] != (row[f"{prefix}_bitrate_kbps"] < 0.99 * row["target_kbps"])]
+        report.check("D1a", f"{prefix}_saturated = achieved < 0.99 target", not wrong, f"{len(wrong)} rows" if wrong else "")
+    diff = all(math.isclose(row["snr_diff_db"], row["top_snr_db"] - row["sct_snr_db"], abs_tol=1e-9) for row in rows)
+    report.check("D1a", "snr_diff_db = top_snr_db - sct_snr_db", diff)
+    # MDCT-top-8 does not draw random numbers, so the seed must not change it
+    varying = [
+        (row["clip"], row["target_kbps"]) for row in rows
+        if len({other["top_snr_db"] for other in where(rows, clip=row["clip"], target_kbps=row["target_kbps"])}) > 1
+    ]
+    report.check("D1a", "MDCT-top-8 equal for every seed", not varying, f"{len(set(varying))} points" if varying else "")
+    gaps = [abs(row["sct_bitrate_kbps"] / row["top_bitrate_kbps"] - 1) for row in d1a_measured(rows)]
+    report.check("D1a", "unsaturated points: SCT-8 and MDCT-top-8 bitrates within 1%", max(gaps, default=0) <= 0.01, f"max {max(gaps, default=0):.4f}", warn=True)
+
+
+def d1a_measured(rows: list[dict]) -> list[dict]:
+    """Rows where neither configuration is saturated, the points hypothesis H3 is judged on."""
+    return [row for row in rows if not row["sct_saturated"] and not row["top_saturated"]]
+
+
 def check_d2(report: Report, rows: list[dict]) -> None:
     delays = {codec: sorted({row["delay_samples"] for row in where(rows, codec=codec)}) for codec in config.REFERENCE_CODECS}
     report.check("D2", "delay: MP3 0, AAC 1024 samples", delays.get("mp3") == [0] and delays.get("aac") == [1024], str(delays), warn=True)
@@ -277,12 +298,22 @@ def check_agreement(report: Report, results: dict) -> None:
                 gap = ceiling - row[column]
                 report.check("C/D", f"{clip_label(row['clip'])}, {name}: D1 ceiling = {source}", abs(gap) <= 0.3, f"{gap:+.2f} dB", warn=True)
 
+    if "D1" in results and "D1a" in results:
+        # D1 runs SCT with config.SCT_SEED, so that seed in D1a must give the same encodes
+        gaps = []
+        for row in where(results["D1a"], seed=config.SCT_SEED):
+            for prefix, name in (("sct", config.D1A_CONFIG), ("top", config.D1A_REFERENCE)):
+                d1 = where(results["D1"], clip=row["clip"], config=name, target_kbps=row["target_kbps"])
+                if d1:
+                    gaps.append(abs(row[f"{prefix}_snr_db"] - d1[0]["snr_db"]))
+        report.check("D", f"D1a seed {config.SCT_SEED} = D1", bool(gaps) and max(gaps) <= 1e-6, f"max {max(gaps, default=math.nan):.2g} dB over {len(gaps)} values", warn=True)
 
-def b4_stages(n: int, buckets: int) -> dict[str, dict[str, float]]:
+
+def b4_stages(n: int, buckets: int, attenuation: float = config.ATTENUATION) -> dict[str, dict[str, float]]:
     """Operation counts of each SCT stage per frame, on the same frames and seeds as B4 (the CSV keeps only totals)."""
     from experiments.group_b import _sct, streams
 
-    point = {"n": n, "m": config.M, "buckets": buckets, "attenuation": config.ATTENUATION, "snr_db": config.SNR_DB}
+    point = {"n": n, "m": config.M, "buckets": buckets, "attenuation": attenuation, "snr_db": config.SNR_DB}
     totals, frames = defaultdict(lambda: defaultdict(float)), 0
     for seed in config.B4_SEEDS:
         signal_rng, sct_rng = streams("B4", seed)
@@ -299,6 +330,27 @@ def b4_stages(n: int, buckets: int) -> dict[str, dict[str, float]]:
 
 
 B4_STAGE_POINTS = [(config.N, config.BUCKETS), (16384, config.BUCKETS)]
+# rho at N = 1024 for a lower window attenuation: the default, the same B at 80 dB, and B = 256, which fits in 4N only at 80 dB
+ATTENUATION_POINTS = [(config.BUCKETS, config.ATTENUATION), (config.BUCKETS, 80.0), (256, 80.0)]
+
+
+def check_attenuation(report: Report, rows: list[dict]) -> dict:
+    """rho(N) of SCT at m = 8 for other (B, A), counted on the B4 frames; B4 itself runs only the default A."""
+    from experiments.group_b import cost_ratio
+
+    dct = opcount.fast_dct_iv(config.N)
+    ratios = {}
+    for buckets, attenuation in ATTENUATION_POINTS:
+        per_stage = b4_stages(config.N, buckets, attenuation)
+        flops = sum(c["mul"] + c["add"] for c in per_stage.values())
+        reads = sum(c["reads"] for c in per_stage.values())
+        ratios[buckets, attenuation] = cost_ratio(flops, reads, dct["mul"] + dct["add"], config.N)
+    default = where(rows, series="fixed_B", n=config.N)
+    gap = ratios[config.BUCKETS, config.ATTENUATION] - mean(default, "cost_ratio")
+    report.check("B4", f"rho at the default (B, A) recounted = CSV", abs(gap) <= 1e-9, f"{gap:+.2g}")
+    lower = ratios[config.BUCKETS, 80.0]
+    report.check("B4", "H2 still rejected at A = 80 dB (rho > 1)", lower > 1, f"rho = {lower:.2f}", warn=True)
+    return ratios
 
 
 def check_b4_stages(report: Report, rows: list[dict]) -> dict:
@@ -407,6 +459,16 @@ def numbers_b(results: dict) -> list[str]:
                  number(100 * (c["mul"] + c["add"] + c["reads"]) / total, 1) + "%", number(c["compare"], 0)]
                 for stage, c in sorted(per_stage.items(), key=lambda item: -(item[1]["mul"] + item[1]["add"] + item[1]["reads"]))
             ]))
+    if "B4_attenuation" in results:
+        out.append(f"\n### B4 ρ przy innym tłumieniu okna (N = {config.N}, m = {config.M}; czułość z B1 przy SNR wejścia {number(config.SNR_DB, 0)} dB)\n\n")
+        body = []
+        for (buckets, attenuation), ratio in results["B4_attenuation"].items():
+            recalls = []
+            for m in (8, 16, 32):
+                chosen = where(results.get("B1", []), buckets=buckets, attenuation=attenuation, m=m)
+                recalls.append(number(mean(chosen, "recall"), 4) if chosen else "—")
+            body.append([buckets, number(attenuation, 0), minimal_window_length(buckets, attenuation), number(ratio, 2)] + recalls)
+        out.append(table(["B", "A [dB]", "w", "ρ(1024)", "czułość m = 8", "m = 16", "m = 32"], body))
     if "B5" in results:
         rows = results["B5"]
         offset = "offset" if "offset" in rows[0] else "delta"
@@ -479,6 +541,8 @@ def numbers_d(results: dict) -> list[str]:
         if "SCT" in closest:
             gap, clip, target, name = closest["SCT"]
             out.append(f"\nSCT najbliżej MDCT: {name}, {clip}, {target} kbit/s, {number(gap, 2)} dB\n")
+    if "D1a" in results:
+        out.extend(numbers_d1a(results["D1a"]))
     if "D2" in results:
         rows = results["D2"]
         out.append("\n## D2 MP3 i AAC: SNR [dB] (osiągnięta przepływność [kbit/s])\n\n")
@@ -499,6 +563,33 @@ def numbers_d(results: dict) -> list[str]:
              number(row["encode_s"], 2), number(100 * row["analysis_share"], 2) + "%"]
             for row in sorted(rows, key=lambda row: (row["clip"], row["config"]))
         ]))
+    return out
+
+
+def numbers_d1a(rows: list[dict]) -> list[str]:
+    """H3 per SCT seed: the largest SNR difference over the unsaturated points of each clip."""
+    measured = d1a_measured(rows)
+    clips = sorted({row["clip"] for row in rows})
+    seeds = sorted({row["seed"] for row in rows})
+    out = [f"\n## D1a H3 przy {len(seeds)} ziarnach SCT: maks. (SNR MDCT-top-8 − SNR SCT-8) [dB] w punktach nienasyconych, próg {number(H3_MARGIN_DB)} dB\n\n"]
+    body, passing = [], {}
+    for clip in clips:
+        chosen = where(measured, clip=clip)
+        worst = {seed: max(row["snr_diff_db"] for row in where(chosen, seed=seed)) for seed in seeds}
+        # spread between seeds at one target, the resolution of the H3 test
+        spread = max(
+            np.ptp([row["snr_diff_db"] for row in where(chosen, target_kbps=target)])
+            for target in sorted({row["target_kbps"] for row in chosen})
+        )
+        passing[clip] = sum(value <= H3_MARGIN_DB for value in worst.values())
+        targets = ", ".join(str(t) for t in sorted({row["target_kbps"] for row in chosen}))
+        body.append([clip_label(clip)] + [number(worst[seed], 3) for seed in seeds] + [f"{passing[clip]}/{len(seeds)}", number(spread, 3), targets])
+    out.append(table(["klip"] + [f"ziarno {seed}" for seed in seeds] + ["w progu", "rozstęp w punkcie", "punkty [kbit/s]"], body))
+    always = [clip_label(clip) for clip in clips if passing[clip] == len(seeds)]
+    never = [clip_label(clip) for clip in clips if passing[clip] == 0]
+    mixed = [f"{clip_label(clip)} ({passing[clip]}/{len(seeds)})" for clip in clips if 0 < passing[clip] < len(seeds)]
+    out.append(f"\nW progu przy każdym ziarnie: {', '.join(always) or '—'}. Przy żadnym: {', '.join(never) or '—'}. Zależnie od ziarna: {', '.join(mixed) or '—'}.\n")
+    out.append(f"Różnica SNR w punktach nienasyconych: {number(min(row['snr_diff_db'] for row in measured), 2)}--{number(max(row['snr_diff_db'] for row in measured), 2)} dB.\n")
     return out
 
 
@@ -539,13 +630,14 @@ def main() -> None:
         check_structure(report, experiment, rows)
         if experiment in ("B1", "B2", "B3", "B4"):
             check_synthetic(report, experiment, rows)
-        checks = {"B5": check_b5, "C1": check_c1, "C2": check_c2, "C3": check_c3, "D1": check_d1, "D2": check_d2, "D3": check_d3}
+        checks = {"B5": check_b5, "C1": check_c1, "C2": check_c2, "C3": check_c3, "D1": check_d1, "D1a": check_d1a, "D2": check_d2, "D3": check_d3}
         if experiment in checks:
             checks[experiment](report, rows)
         check_previous(report, experiment)
     check_agreement(report, results)
     if "B4" in results:
         results["B4_stages"] = check_b4_stages(report, results["B4"])
+        results["B4_attenuation"] = check_attenuation(report, results["B4"])
 
     stamps = sorted(path.stem.split("_", 1)[1] for path in paths.values())
     if stamps:
